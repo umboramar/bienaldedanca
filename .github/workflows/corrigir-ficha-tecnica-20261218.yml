@@ -1,0 +1,76 @@
+name: Corrigir ficha tecnica Bienal 2026
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/corrigir-ficha-tecnica-20261218.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: correcao-ficha-bienal-20261218
+  cancel-in-progress: false
+
+jobs:
+  corrigir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Baixar HTML atual do site
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+
+      - name: Instalar Pillow
+        run: python3 -m pip install --quiet Pillow
+
+      - name: Remover credito preservando outros elementos
+        run: python3 scripts/remover_credito_acessibilidade_20261218.py
+
+      - name: Verificar secao e catalogo
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json,re
+          from pathlib import Path
+          s=Path("index.html").read_text("utf-8")
+          x=re.search(r'<script id="page-data" type="application/json">(.*?)</script>',s,re.S)
+          assert x
+          views=json.loads(x.group(1))
+          assert views["catalogo"].count('class="catalog-page"')==11
+          assert "credit-accessibility-correction-20261218" in views["informacoes"]
+          assert "1hFytsu1lK3QkKcZUWrH7uzW41BCECvLa" in s
+          assert Path("catalogo.pdf").stat().st_size==9434465
+          print("Ficha, catalogo e imprensa validados.")
+          PY
+
+      - name: Commit e push da ficha corrigida
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add index.html
+          git commit -m 'Remover Fausto Augusto Candido da ficha tecnica da Bienal'
+          git push origin HEAD:main
+
+      - name: Atualizar producao na Hostinger
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          port: ${{ secrets.SSH_PORT }}
+          key: ${{ secrets.SSH_KEY }}
+          script: |
+            set -eu
+            cd /home/u160128851/bienaldedanca-github
+            git fetch origin main
+            git reset --hard origin/main
+            test -s index.html
+            test -s catalogo.pdf
+            grep -q 'credit-accessibility-correction-20261218' index.html
+            cp index.html /home/u160128851/public_html/.index.html.tmp
+            mv /home/u160128851/public_html/.index.html.tmp /home/u160128851/public_html/index.html
